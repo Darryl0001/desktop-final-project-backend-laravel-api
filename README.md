@@ -44,3 +44,13 @@ In a second PowerShell window, verify the API and database connection.
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/api/v1/settings
 ```
+
+### 4. Run the desktop app
+
+Keep Laravel running. From the `final_project` folder, start the desktop app.
+
+```powershell
+dotnet run --project .\SiteGuard\SiteGuard.Desktop\SiteGuard.Desktop.csproj
+```
+
+The desktop app uses `http://127.0.0.1:8000/api/v1/` by default. Set `SITEGUARD_API_URL` in PowerShell before launching if Laravel is listening at a different address. Include `/api/v1/` in that URL.
