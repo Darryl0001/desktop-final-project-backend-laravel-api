@@ -1,0 +1,269 @@
+{
+  "info": {
+    "name": "SiteGuard Backend",
+    "description": "Local Laravel API for SiteGuard. Run the requests in order or send Create alert first to fill in alertId and notificationId. A full run creates and resolves a test alert. Read settings prepares Save settings with the current values, which you can edit before sending. Mark all notifications read affects every unread notification in the database.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "alertId", "value": "", "type": "string" },
+    { "key": "notificationId", "value": "", "type": "string" },
+    {
+      "key": "settingsBody",
+      "value": "{\n  \"video_storage_directory\": \"snapshots\",\n  \"active_officer_name\": \"Safety Officer Reyes\",\n  \"min_confidence_threshold\": 0.75\n}",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health check",
+      "request": { "method": "GET", "url": "{{baseUrl}}/up" },
+      "event": [
+        {
+          "listen": "test",
+          "script": { "type": "text/javascript", "exec": ["pm.test('Laravel is up', () => pm.response.to.have.status(200));"] }
+        }
+      ]
+    },
+    {
+      "name": "Read settings",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/settings",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "description": "Reads the settings and saves their current values for the Save settings request."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Settings are available', () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const { video_storage_directory, active_officer_name, min_confidence_threshold } = pm.response.json().data;",
+              "  const settings = { video_storage_directory, active_officer_name, min_confidence_threshold };",
+              "  pm.collectionVariables.set('settingsBody', JSON.stringify(settings, null, 2));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Save settings",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/api/v1/settings",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "description": "Saves the settings from the previous request. Edit settingsBody in the collection variables or replace the raw body with a JSON object. The accepted fields are video_storage_directory, active_officer_name, and min_confidence_threshold (0.1 to 1).",
+        "body": { "mode": "raw", "raw": "{{settingsBody}}", "options": { "raw": { "language": "json" } } }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": { "type": "text/javascript", "exec": ["pm.test('Settings were saved', () => pm.response.to.have.status(200));"] }
+        }
+      ]
+    },
+    {
+      "name": "Create alert",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/alerts",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "description": "Creates a pending alert and its notification. Postman generates a fresh event ID each time and stores the alert and notification IDs from the response.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"external_event_id\": \"POSTMAN-{{$guid}}\",\n  \"camera_id\": \"CAM-01\",\n  \"zone_name\": \"East Wing\",\n  \"violation_type\": \"Missing hard hat\",\n  \"confidence_score\": 1.0,\n  \"snapshot_video_path\": \"snapshots/postman-test.mp4\"\n}",
+          "options": { "raw": { "language": "json" } }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('alertId', '');",
+              "pm.collectionVariables.set('notificationId', '');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Alert was created', () => pm.response.to.have.status(201));",
+              "if (pm.response.code === 201) {",
+              "  const alert = pm.response.json().data;",
+              "  pm.test('Alert is pending with an unread notification', () => {",
+              "    pm.expect(alert.status).to.eql('pending');",
+              "    pm.expect(alert.notification.is_read).to.eql(false);",
+              "  });",
+              "  pm.collectionVariables.set('alertId', String(alert.id));",
+              "  pm.collectionVariables.set('notificationId', String(alert.notification.id));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List alerts",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/alerts?status=pending",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "description": "Change status to resolved or dismissed to see those alerts. Use page to navigate the results."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Alerts are returned as a list', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().data).to.be.an('array');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get alert",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/alerts/{{alertId}}",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "description": "Uses the alert ID saved by Create alert."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": { "type": "text/javascript", "exec": ["pm.test('Alert details are available', () => pm.response.to.have.status(200));"] }
+        }
+      ]
+    },
+    {
+      "name": "List notifications",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/notifications",
+        "header": [{ "key": "Accept", "value": "application/json" }]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Notifications are returned as a list', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().data).to.be.an('array');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mark a notification read",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/api/v1/notifications/{{notificationId}}/read",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "description": "Uses the notification ID saved by Create alert."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": { "type": "text/javascript", "exec": ["pm.test('Notification was marked read', () => pm.response.to.have.status(204));"] }
+        }
+      ]
+    },
+    {
+      "name": "Resolve or dismiss alert",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/alerts/{{alertId}}/resolve",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "description": "Processes the alert saved by Create alert. Set is_false_positive to true to dismiss it. Each alert can be processed once.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"officer_name\": \"Officer Santos\",\n  \"action_taken\": \"Issued PPE\",\n  \"remarks\": \"Confirmed the worker put on a hard hat.\",\n  \"is_false_positive\": false\n}",
+          "options": { "raw": { "language": "json" } }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Alert was processed and logged', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const alert = pm.response.json().data;",
+              "  pm.expect(alert.status).to.be.oneOf(['resolved', 'dismissed']);",
+              "  pm.expect(alert.action_log).to.be.an('object');",
+              "  pm.expect(alert.notification.is_read).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List action history",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/action-history",
+        "header": [{ "key": "Accept", "value": "application/json" }]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Action history is returned as a list', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().data).to.be.an('array');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mark all notifications read",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/api/v1/notifications/read-all",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "description": "Marks every unread notification in the database as read."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": { "type": "text/javascript", "exec": ["pm.test('Bulk read was accepted', () => pm.response.to.have.status(204));"] }
+        }
+      ]
+    }
+  ]
+}
